@@ -1,0 +1,651 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Planos Cuadrante</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<style>
+:root{--bg:#f4f5f7;--panel:#fff;--border:#dcdfe4;--text:#1f2328;--muted:#6b7280;--accent:#2563eb;--danger:#dc2626}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:var(--text);background:var(--bg);font-size:14px}
+body{display:grid;grid-template-columns:340px 1fr;grid-template-rows:100vh}
+aside{background:var(--panel);border-right:1px solid var(--border);overflow-y:auto;padding:14px 16px 40px}
+main{position:relative;overflow:hidden}
+canvas#view{display:block;width:100%;height:100%;cursor:crosshair;touch-action:none}
+h1{font-size:17px;margin:0 0 12px}
+.step{border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin-bottom:12px}
+.step h2{font-size:12px;margin:0 0 8px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+.step[data-disabled="true"]{opacity:.45;pointer-events:none}
+label{display:block;font-size:12px;color:var(--muted);margin:6px 0 2px}
+input[type=number],input[type=text],select{width:100%;padding:6px 8px;border:1px solid var(--border);border-radius:6px;font:inherit;background:#fff}
+input[type=file]{width:100%;font-size:12px}
+input[type=color]{width:100%;height:32px;border:1px solid var(--border);border-radius:6px;padding:2px;background:#fff}
+.row{display:flex;gap:8px;align-items:flex-end}.row>*{flex:1;min-width:0}
+button{font:inherit;padding:7px 10px;border-radius:6px;border:1px solid var(--border);background:#fff;cursor:pointer;margin-top:8px;white-space:nowrap}
+button:hover{background:#f0f2f5}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button.primary:hover{background:#1d4ed8}
+button.active{outline:2px solid var(--accent);outline-offset:1px}
+button.danger{color:var(--danger)}
+button.small{padding:2px 7px;font-size:12px;margin:0}
+button.block{width:100%}
+.info{font-size:12px;color:var(--muted);margin-top:6px;line-height:1.45}
+#thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:8px;margin-top:8px;max-height:260px;overflow:auto}
+.thumb{border:2px solid var(--border);border-radius:6px;padding:3px;cursor:pointer;text-align:center;font-size:11px;background:#fafafa}
+.thumb:hover{border-color:#9ca3af}
+.thumb.sel{border-color:var(--accent)}
+.thumb canvas{width:100%;display:block;border-radius:3px;background:#fff}
+#shapeList{list-style:none;padding:0;margin:10px 0 0;max-height:240px;overflow:auto}
+#shapeList li{display:flex;align-items:center;gap:6px;padding:6px;border:1px solid var(--border);border-radius:6px;margin-bottom:5px;font-size:12px;cursor:pointer}
+#shapeList li:hover{background:#f7f8fa}
+#shapeList li.sel{border-color:var(--accent);background:#eff6ff}
+#shapeList .sw{width:12px;height:12px;border-radius:3px;flex:none}
+#shapeList .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#hud{position:absolute;left:12px;bottom:12px;background:rgba(31,35,40,.86);color:#fff;padding:8px 12px;border-radius:8px;font-size:12px;max-width:70%;pointer-events:none;line-height:1.5}
+#hud:empty{display:none}
+#toolbar{position:absolute;top:12px;left:12px;display:flex;gap:6px}
+#toolbar button{margin:0;background:rgba(255,255,255,.95)}
+#coords{position:absolute;right:12px;bottom:12px;background:rgba(255,255,255,.9);padding:4px 8px;border-radius:6px;font-size:12px;font-variant-numeric:tabular-nums;pointer-events:none}
+#coords:empty{display:none}
+#drop{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:16px;pointer-events:none;text-align:center;padding:20px;line-height:1.6}
+main.over{outline:3px dashed var(--accent);outline-offset:-6px}
+kbd{background:#eee;border:1px solid #ccc;border-radius:3px;padding:0 4px;font-size:11px;color:#333}
+[hidden]{display:none !important}
+</style>
+</head>
+<body>
+<aside>
+  <h1>Planos Cuadrante</h1>
+
+  <div class="step" id="s1">
+    <h2>1 · Plano PDF</h2>
+    <input type="file" id="file" accept="application/pdf,.pdf">
+    <div class="info" id="fileInfo">Elige un PDF o arrástralo sobre el área de dibujo.</div>
+  </div>
+
+  <div class="step" id="s2" data-disabled="true">
+    <h2>2 · Página</h2>
+    <div class="row"><select id="pageSel"></select><button id="loadPage" class="primary">Cargar</button></div>
+    <div id="thumbs"></div>
+  </div>
+
+  <div class="step" id="s3" data-disabled="true">
+    <h2>3 · Escala</h2>
+    <label>Unidad de trabajo</label>
+    <select id="unit">
+      <option value="m">metros (m)</option>
+      <option value="cm">centímetros (cm)</option>
+      <option value="mm">milímetros (mm)</option>
+    </select>
+    <button id="btnScale" class="block">📏 Marcar 2 puntos de una medida conocida</button>
+    <div id="scaleInput" hidden>
+      <label>Distancia real entre los dos puntos (<span class="u">m</span>)</label>
+      <div class="row"><input type="number" id="scaleReal" step="any" min="0" placeholder="p. ej. 3.50"><button id="scaleApply" class="primary">Aplicar</button></div>
+    </div>
+    <label>O bien, escala nominal del plano &nbsp;1 :</label>
+    <div class="row"><input type="number" id="scaleNominal" step="any" min="1" placeholder="100"><button id="scaleNominalApply">Aplicar</button></div>
+    <div class="info" id="scaleInfo">Sin escala definida.</div>
+  </div>
+
+  <div class="step" id="s4" data-disabled="true">
+    <h2>4 · Figuras</h2>
+    <label>Tipo</label>
+    <select id="shType">
+      <option value="rect">Rectángulo</option>
+      <option value="circle">Círculo</option>
+      <option value="line">Línea</option>
+    </select>
+    <div id="fRect" class="row">
+      <div><label>Ancho (<span class="u">m</span>)</label><input type="number" id="shW" step="any" min="0" value="1"></div>
+      <div><label>Alto (<span class="u">m</span>)</label><input type="number" id="shH" step="any" min="0" value="1"></div>
+    </div>
+    <div id="fCircle" hidden><label>Diámetro (<span class="u">m</span>)</label><input type="number" id="shD" step="any" min="0" value="1"></div>
+    <div id="fLine" hidden><label>Longitud (<span class="u">m</span>)</label><input type="number" id="shL" step="any" min="0" value="1"></div>
+    <div class="row">
+      <div><label>Rotación (°)</label><input type="number" id="shRot" step="any" value="0"></div>
+      <div><label>Color</label><input type="color" id="shColor" value="#2563eb"></div>
+    </div>
+    <label>Nombre (opcional)</label><input type="text" id="shName" placeholder="p. ej. Mesa">
+    <button id="btnPlace" class="primary block">➕ Colocar en el plano</button>
+    <div id="selActions" class="row" hidden><button id="btnUpdate">Aplicar a la selección</button><button id="btnDelete" class="danger">Eliminar</button></div>
+    <ul id="shapeList"></ul>
+    <div class="info" id="listInfo"></div>
+  </div>
+
+  <div class="step" id="s5" data-disabled="true">
+    <h2>5 · Guardar / exportar</h2>
+    <div class="row"><button id="btnPng">🖼 Imagen PNG</button><button id="btnSave">💾 Guardar proyecto</button></div>
+    <label>Cargar proyecto (.json)</label><input type="file" id="loadProj" accept="application/json,.json">
+  </div>
+
+  <div class="info">Atajos: rueda = zoom · arrastrar el fondo = desplazar · <kbd>Esc</kbd> cancelar · <kbd>Supr</kbd> borrar selección · <kbd>0</kbd> ajustar vista · <kbd>M</kbd> medir · <kbd>Mayús</kbd> al orientar una línea = ángulos de 15°</div>
+</aside>
+
+<main id="main">
+  <canvas id="view"></canvas>
+  <div id="toolbar">
+    <button id="tSelect" class="active" title="Seleccionar / mover">↖︎ Seleccionar</button>
+    <button id="tMeasure" title="Medir distancia">📐 Medir</button>
+    <button id="tFit" title="Ajustar a la ventana">⤢ Ajustar</button>
+  </div>
+  <div id="drop">Arrastra aquí un PDF<br>o usa el selector de la izquierda</div>
+  <div id="hud"></div>
+  <div id="coords"></div>
+</main>
+
+<script>
+pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const RS = 2;                                   // píxeles de render por punto PDF (144 dpi)
+const UNIT = { m: 1, cm: 0.01, mm: 0.001 };
+const PT_M = 0.0254 / 72;                       // metros de papel por punto PDF
+const DEFAULT_COLOR = { rect: '#2563eb', circle: '#16a34a', line: '#dc2626' };
+const TYPE_NAME = { rect: 'Rectángulo', circle: 'Círculo', line: 'Línea' };
+
+const S = {
+  pdf: null, fileName: '', pageNum: 0, pageCanvas: null,
+  pages: {},                 // pageNum -> { shapes: [], scale: {pxPerM, p1?, p2?, realM?, nominal?} }
+  view: { k: 1, x: 0, y: 0 },
+  mode: 'select', pending: null, scaleDraft: null, selectedId: null,
+  measure: null, mouse: null, drag: null, shift: false, nextId: 1
+};
+let prevUnit = 'm';
+
+const canvas = $('#view'), ctx = canvas.getContext('2d');
+const unit = () => $('#unit').value;
+const toM = v => v * UNIT[unit()];
+const fromM = v => v / UNIT[unit()];
+const num = (v, d) => v.toLocaleString('es-ES', { minimumFractionDigits: d, maximumFractionDigits: d });
+const fmtN = vM => num(fromM(vM), unit() === 'mm' ? 0 : 2);
+const fmt = vM => fmtN(vM) + ' ' + unit();
+const fmtArea = a => a.toLocaleString('es-ES', { maximumFractionDigits: 2 }) + ' m²';
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const hexA = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
+
+function cur() { if (!S.pages[S.pageNum]) S.pages[S.pageNum] = { shapes: [], scale: null }; return S.pages[S.pageNum]; }
+const pxPerM = () => (cur().scale ? cur().scale.pxPerM : null);
+const hud = t => { $('#hud').textContent = t || ''; };
+
+/* ---------- 1 · PDF ---------- */
+async function loadFile(file) {
+  if (!file) return;
+  hud('Leyendo PDF…');
+  try {
+    const buf = await file.arrayBuffer();
+    S.pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+  } catch (e) { hud('No se pudo leer el PDF: ' + e.message); return; }
+  S.fileName = file.name; S.pages = {}; S.pageCanvas = null; S.pageNum = 0; S.selectedId = null; S.measure = null; S.nextId = 1;
+  $('#fileInfo').textContent = `${file.name} · ${S.pdf.numPages} página(s)`;
+  const sel = $('#pageSel'); sel.innerHTML = '';
+  for (let i = 1; i <= S.pdf.numPages; i++) { const o = document.createElement('option'); o.value = i; o.textContent = 'Página ' + i; sel.appendChild(o); }
+  $('#s2').dataset.disabled = 'false';
+  $('#s3').dataset.disabled = 'true'; $('#s4').dataset.disabled = 'true'; $('#s5').dataset.disabled = 'true';
+  hud('Elige la página del plano.');
+  let restored = false;
+  try {
+    const saved = localStorage.getItem('planos:' + file.name);
+    if (saved && confirm('Hay un proyecto guardado en este navegador para "' + file.name + '". ¿Quieres restaurarlo?')) { applyProject(JSON.parse(saved)); restored = true; }
+  } catch (e) { /* sin almacenamiento */ }
+  await buildThumbs();
+  if (!restored && S.pdf.numPages === 1) loadPage(1);
+}
+
+async function buildThumbs() {
+  const box = $('#thumbs'); box.innerHTML = '';
+  for (let i = 1; i <= S.pdf.numPages; i++) {
+    const page = await S.pdf.getPage(i);
+    const vp0 = page.getViewport({ scale: 1 });
+    const vp = page.getViewport({ scale: 180 / vp0.width });
+    const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+    await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+    const d = document.createElement('div'); d.className = 'thumb' + (i === S.pageNum ? ' sel' : ''); d.dataset.page = i;
+    d.appendChild(c);
+    const l = document.createElement('div'); l.textContent = 'Pág. ' + i; d.appendChild(l);
+    d.onclick = () => loadPage(i);
+    box.appendChild(d);
+  }
+}
+
+async function loadPage(n) {
+  n = +n;
+  hud('Renderizando página ' + n + '…');
+  const page = await S.pdf.getPage(n);
+  const vp = page.getViewport({ scale: RS });
+  const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+  await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+  const prevScale = S.pageNum ? cur().scale : null;
+  S.pageNum = n; S.pageCanvas = c; S.selectedId = null; S.measure = null; S.pending = null; S.scaleDraft = null;
+  const pg = cur();
+  if (!pg.scale && prevScale) pg.scale = { pxPerM: prevScale.pxPerM, inherited: true };
+  $$('.thumb').forEach(t => t.classList.toggle('sel', +t.dataset.page === n));
+  $('#pageSel').value = n;
+  $('#s3').dataset.disabled = 'false'; $('#s5').dataset.disabled = 'false';
+  $('#drop').hidden = true; $('#selActions').hidden = true;
+  fitView(); refreshScaleUI(); refreshList(); setMode(pg.scale ? 'select' : 'scale');
+}
+
+/* ---------- Vista ---------- */
+function resize() {
+  const dpr = devicePixelRatio || 1, r = canvas.getBoundingClientRect();
+  canvas.width = Math.round(r.width * dpr); canvas.height = Math.round(r.height * dpr);
+  draw();
+}
+new ResizeObserver(resize).observe($('#main'));
+
+function fitView() {
+  if (!S.pageCanvas) return;
+  const r = canvas.getBoundingClientRect();
+  const k = Math.min(r.width / S.pageCanvas.width, r.height / S.pageCanvas.height) * 0.94;
+  S.view = { k, x: (r.width - S.pageCanvas.width * k) / 2, y: (r.height - S.pageCanvas.height * k) / 2 };
+  draw();
+}
+const scr = e => { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+const toDoc = (sx, sy) => ({ x: (sx - S.view.x) / S.view.k, y: (sy - S.view.y) / S.view.k });
+
+let raf = 0;
+function draw() { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; paint(); }); }
+
+function paint() {
+  const dpr = devicePixelRatio || 1;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = '#e6e8ec'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  if (!S.pageCanvas) return;
+  const { k, x, y } = S.view;
+  ctx.setTransform(dpr * k, 0, 0, dpr * k, dpr * x, dpr * y);
+  ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.25)'; ctx.shadowBlur = 14 / k; ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, S.pageCanvas.width, S.pageCanvas.height); ctx.restore();
+  ctx.drawImage(S.pageCanvas, 0, 0);
+  drawOverlay(ctx, k, true);
+}
+
+function drawOverlay(c, k, live) {
+  const pg = cur(), ppm = pxPerM();
+  if (ppm) for (const s of pg.shapes) drawShape(c, s, ppm, k, live && s.id === S.selectedId, false);
+  if (pg.scale && pg.scale.p1 && pg.scale.p2) drawDim(c, pg.scale.p1, pg.scale.p2, '#f59e0b', 'Referencia: ' + fmt(pg.scale.realM), k);
+  if (!live) return;
+  const m = S.mouse;
+  if (S.scaleDraft) drawDim(c, S.scaleDraft.p1, S.scaleDraft.p2, '#f59e0b', '¿distancia real?', k, true);
+  if (S.pending && m) {
+    if (S.pending.kind === 'scale' || S.pending.kind === 'measure') {
+      const d = Math.hypot(m.x - S.pending.p1.x, m.y - S.pending.p1.y);
+      const lbl = S.pending.kind === 'measure' && ppm ? fmt(d / ppm) : Math.round(d) + ' px';
+      drawDim(c, S.pending.p1, m, S.pending.kind === 'scale' ? '#f59e0b' : '#10b981', lbl, k, true);
+    } else if (S.pending.kind === 'line' && ppm) {
+      drawShape(c, previewLine(S.pending.p1, m), ppm, k, false, true);
+    }
+  } else if (m && S.mode === 'place' && ppm) {
+    const s = shapeFromForm(m.x, m.y, true); if (s) drawShape(c, s, ppm, k, false, true);
+  }
+  if (S.measure) drawDim(c, S.measure.p1, S.measure.p2, '#10b981', S.measure.m != null ? fmt(S.measure.m) : Math.round(S.measure.px) + ' px', k);
+}
+
+function lineEnd(s, ppm) { const a = s.rot * Math.PI / 180; return { x: s.cx + Math.cos(a) * s.len * ppm, y: s.cy - Math.sin(a) * s.len * ppm }; }
+
+function drawShape(c, s, ppm, k, sel, ghost) {
+  c.save();
+  c.globalAlpha = ghost ? 0.55 : 1;
+  c.strokeStyle = s.color; c.fillStyle = hexA(s.color, 0.16);
+  c.lineWidth = (sel ? 3.5 : 2) / k; c.lineJoin = 'round'; c.lineCap = 'round';
+  c.setLineDash(ghost ? [6 / k, 4 / k] : []);
+  let lx = s.cx, ly = s.cy, text;
+  if (s.type === 'rect') {
+    const w = s.w * ppm, h = s.h * ppm;
+    c.save(); c.translate(s.cx, s.cy); c.rotate(-s.rot * Math.PI / 180);
+    c.fillRect(-w / 2, -h / 2, w, h); c.strokeRect(-w / 2, -h / 2, w, h);
+    if (sel) { c.setLineDash([5 / k, 4 / k]); c.lineWidth = 1 / k; c.strokeStyle = '#111'; c.strokeRect(-w / 2 - 6 / k, -h / 2 - 6 / k, w + 12 / k, h + 12 / k); }
+    c.restore();
+    text = fmtN(s.w) + ' × ' + fmt(s.h);
+  } else if (s.type === 'circle') {
+    const r = s.d * ppm / 2;
+    c.beginPath(); c.arc(s.cx, s.cy, r, 0, Math.PI * 2); c.fill(); c.stroke();
+    if (sel) { c.setLineDash([5 / k, 4 / k]); c.lineWidth = 1 / k; c.strokeStyle = '#111'; c.beginPath(); c.arc(s.cx, s.cy, r + 6 / k, 0, Math.PI * 2); c.stroke(); }
+    text = 'Ø ' + fmt(s.d);
+  } else {
+    const e = lineEnd(s, ppm);
+    c.beginPath(); c.moveTo(s.cx, s.cy); c.lineTo(e.x, e.y); c.stroke();
+    ticks(c, { x: s.cx, y: s.cy }, e, 7 / k);
+    if (sel) { c.fillStyle = '#fff'; c.lineWidth = 1.5 / k; [{ x: s.cx, y: s.cy }, e].forEach(p => { c.beginPath(); c.arc(p.x, p.y, 5 / k, 0, Math.PI * 2); c.fill(); c.stroke(); }); }
+    lx = (s.cx + e.x) / 2; ly = (s.cy + e.y) / 2;
+    text = fmt(s.len);
+  }
+  c.setLineDash([]);
+  label(c, lx, ly, (s.name ? s.name + '\n' : '') + text, k);
+  c.restore();
+}
+
+function ticks(c, a, b, len) {
+  const ang = Math.atan2(b.y - a.y, b.x - a.x), nx = -Math.sin(ang) * len, ny = Math.cos(ang) * len;
+  c.beginPath();
+  c.moveTo(a.x + nx, a.y + ny); c.lineTo(a.x - nx, a.y - ny);
+  c.moveTo(b.x + nx, b.y + ny); c.lineTo(b.x - nx, b.y - ny);
+  c.stroke();
+}
+
+function drawDim(c, p1, p2, color, text, k, dashed) {
+  c.save();
+  c.strokeStyle = color; c.lineWidth = 2 / k; c.lineCap = 'round'; c.setLineDash(dashed ? [6 / k, 4 / k] : []);
+  c.beginPath(); c.moveTo(p1.x, p1.y); c.lineTo(p2.x, p2.y); c.stroke();
+  c.setLineDash([]); ticks(c, p1, p2, 8 / k);
+  c.fillStyle = color; [p1, p2].forEach(p => { c.beginPath(); c.arc(p.x, p.y, 3 / k, 0, Math.PI * 2); c.fill(); });
+  label(c, (p1.x + p2.x) / 2, (p1.y + p2.y) / 2, text, k, color);
+  c.restore();
+}
+
+function label(c, x, y, text, k, color) {
+  const lines = String(text).split('\n'), fs = 12 / k, lh = fs * 1.3;
+  c.font = `${fs}px -apple-system,"Segoe UI",Roboto,sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle';
+  const w = Math.max(...lines.map(l => c.measureText(l).width)) + 10 / k, h = lines.length * lh + 4 / k;
+  c.fillStyle = 'rgba(255,255,255,.9)'; c.fillRect(x - w / 2, y - h / 2, w, h);
+  c.fillStyle = color || '#1f2328';
+  lines.forEach((l, i) => c.fillText(l, x, y - h / 2 + 2 / k + lh / 2 + i * lh));
+}
+
+/* ---------- Interacción ---------- */
+function distSeg(p, a, b) {
+  const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
+  let t = l2 ? ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2 : 0; t = Math.max(0, Math.min(1, t));
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+}
+function hitTest(p) {
+  const pg = cur(), ppm = pxPerM(); if (!ppm) return null;
+  const tol = 8 / S.view.k;
+  for (let i = pg.shapes.length - 1; i >= 0; i--) {
+    const s = pg.shapes[i];
+    if (s.type === 'rect') {
+      const a = s.rot * Math.PI / 180, dx = p.x - s.cx, dy = p.y - s.cy;
+      const lx = dx * Math.cos(a) - dy * Math.sin(a), ly = dx * Math.sin(a) + dy * Math.cos(a);
+      if (Math.abs(lx) <= s.w * ppm / 2 + tol && Math.abs(ly) <= s.h * ppm / 2 + tol) return s;
+    } else if (s.type === 'circle') {
+      if (Math.hypot(p.x - s.cx, p.y - s.cy) <= s.d * ppm / 2 + tol) return s;
+    } else if (distSeg(p, { x: s.cx, y: s.cy }, lineEnd(s, ppm)) <= tol) return s;
+  }
+  return null;
+}
+
+canvas.addEventListener('pointerdown', e => {
+  if (!S.pageCanvas || e.button === 2) return;
+  canvas.setPointerCapture(e.pointerId);
+  const sp = scr(e), dp = toDoc(sp.x, sp.y);
+  S.drag = { sx: sp.x, sy: sp.y, vx: S.view.x, vy: S.view.y, moved: false, shape: null, button: e.button };
+  if (e.button === 0 && S.mode === 'select') {
+    const h = hitTest(dp);
+    if (h) { S.selectedId = h.id; S.drag.shape = h; S.drag.ox = dp.x - h.cx; S.drag.oy = dp.y - h.cy; fillFormFrom(h); refreshList(); draw(); }
+  }
+});
+canvas.addEventListener('pointermove', e => {
+  const sp = scr(e); S.mouse = toDoc(sp.x, sp.y); updateCoords();
+  if (S.drag) {
+    const dx = sp.x - S.drag.sx, dy = sp.y - S.drag.sy;
+    if (!S.drag.moved && Math.hypot(dx, dy) > 4) S.drag.moved = true;
+    if (S.drag.moved) {
+      if (S.drag.shape) { S.drag.shape.cx = S.mouse.x - S.drag.ox; S.drag.shape.cy = S.mouse.y - S.drag.oy; }
+      else { S.view.x = S.drag.vx + dx; S.view.y = S.drag.vy + dy; }
+    }
+  }
+  draw();
+});
+canvas.addEventListener('pointerup', e => {
+  if (!S.drag) return;
+  const d = S.drag; S.drag = null;
+  const sp = scr(e), dp = toDoc(sp.x, sp.y);
+  if (!d.moved && d.button === 0) click(dp);
+  else if (d.shape) refreshList();
+  draw();
+});
+canvas.addEventListener('pointerleave', () => { S.mouse = null; $('#coords').textContent = ''; draw(); });
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+canvas.addEventListener('wheel', e => {
+  e.preventDefault(); if (!S.pageCanvas) return;
+  const sp = scr(e), f = Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015));
+  const k2 = Math.min(Math.max(S.view.k * f, 0.02), 60);
+  S.view.x = sp.x - (sp.x - S.view.x) * (k2 / S.view.k);
+  S.view.y = sp.y - (sp.y - S.view.y) * (k2 / S.view.k);
+  S.view.k = k2; updateCoords(); draw();
+}, { passive: false });
+
+function click(p) {
+  if (S.mode === 'scale') {
+    if (!S.pending) { S.pending = { kind: 'scale', p1: p }; S.scaleDraft = null; hud('Ahora haz clic en el segundo punto de la medida conocida.'); }
+    else {
+      S.scaleDraft = { p1: S.pending.p1, p2: p }; S.pending = null;
+      $('#scaleReal').value = ''; $('#scaleInput').hidden = false; $('#scaleReal').focus();
+      hud('Escribe la distancia real entre los dos puntos en el panel y pulsa «Aplicar».');
+    }
+  } else if (S.mode === 'measure') {
+    if (!S.pending) { S.pending = { kind: 'measure', p1: p }; S.measure = null; hud('Haz clic en el segundo punto.'); }
+    else {
+      const ppm = pxPerM(), px = Math.hypot(p.x - S.pending.p1.x, p.y - S.pending.p1.y);
+      S.measure = { p1: S.pending.p1, p2: p, px, m: ppm ? px / ppm : null }; S.pending = null;
+      hud('Distancia: ' + (ppm ? fmt(S.measure.m) : Math.round(px) + ' px (sin escala)') + '. Haz clic para medir otra.');
+    }
+  } else if (S.mode === 'place') {
+    const type = $('#shType').value;
+    if (type === 'line') {
+      if (!S.pending) { S.pending = { kind: 'line', p1: p }; hud('Mueve el ratón para orientar la línea y haz clic para fijarla (Mayús = ángulos de 15°).'); }
+      else { const s = previewLine(S.pending.p1, p); if (s) addShape(s); S.pending = null; hud('Línea colocada. Haz clic para colocar otra o pulsa Esc.'); }
+    } else {
+      const s = shapeFromForm(p.x, p.y);
+      if (s) { addShape(s); hud(TYPE_NAME[type] + ' colocado. Haz clic para colocar otro o pulsa Esc.'); }
+    }
+  } else {
+    const h = hitTest(p);
+    S.selectedId = h ? h.id : null;
+    if (h) fillFormFrom(h); else $('#selActions').hidden = true;
+    refreshList();
+  }
+}
+
+function previewLine(p1, p2) {
+  const base = shapeFromForm(p1.x, p1.y, true); if (!base) return null;
+  let a = Math.atan2(-(p2.y - p1.y), p2.x - p1.x) * 180 / Math.PI;
+  if (S.shift) a = Math.round(a / 15) * 15;
+  base.rot = Math.round(a * 10) / 10;
+  return base;
+}
+
+/* ---------- Formulario de figuras ---------- */
+function shapeFromForm(x, y, quiet) {
+  const type = $('#shType').value;
+  const s = { id: 0, type, cx: x, cy: y, rot: parseFloat($('#shRot').value) || 0, color: $('#shColor').value, name: $('#shName').value.trim() };
+  const need = (id, key) => { const v = parseFloat($(id).value); if (!(v > 0)) { if (!quiet) hud('Introduce una medida mayor que 0.'); return false; } s[key] = toM(v); return true; };
+  if (type === 'rect') { if (!need('#shW', 'w') || !need('#shH', 'h')) return null; }
+  else if (type === 'circle') { if (!need('#shD', 'd')) return null; }
+  else if (!need('#shL', 'len')) return null;
+  return s;
+}
+function addShape(s) {
+  s.id = S.nextId++;
+  const pg = cur();
+  if (!s.name) s.name = TYPE_NAME[s.type] + ' ' + (pg.shapes.filter(o => o.type === s.type).length + 1);
+  pg.shapes.push(s); S.selectedId = s.id; fillFormFrom(s); refreshList(); draw();
+}
+function removeShape(id) {
+  const pg = cur(); pg.shapes = pg.shapes.filter(s => s.id !== id);
+  if (S.selectedId === id) { S.selectedId = null; $('#selActions').hidden = true; }
+  refreshList(); draw();
+}
+function selected() { return cur().shapes.find(s => s.id === S.selectedId) || null; }
+function fillFormFrom(s) {
+  $('#shType').value = s.type; showTypeFields();
+  if (s.type === 'rect') { $('#shW').value = +fromM(s.w).toPrecision(8); $('#shH').value = +fromM(s.h).toPrecision(8); }
+  if (s.type === 'circle') $('#shD').value = +fromM(s.d).toPrecision(8);
+  if (s.type === 'line') $('#shL').value = +fromM(s.len).toPrecision(8);
+  $('#shRot').value = s.rot; $('#shColor').value = s.color; $('#shName').value = s.name || '';
+  $('#selActions').hidden = false;
+}
+function showTypeFields() {
+  const t = $('#shType').value;
+  $('#fRect').hidden = t !== 'rect'; $('#fCircle').hidden = t !== 'circle'; $('#fLine').hidden = t !== 'line';
+}
+$('#shType').onchange = () => {
+  showTypeFields();
+  if (!selected()) $('#shColor').value = DEFAULT_COLOR[$('#shType').value];
+  if (S.mode === 'place') { S.pending = null; setMode('place'); }
+  draw();
+};
+$('#btnUpdate').onclick = () => {
+  const s = selected(); if (!s) return;
+  const n = shapeFromForm(s.cx, s.cy); if (!n) return;
+  Object.assign(s, { type: n.type, rot: n.rot, color: n.color, name: n.name || s.name, w: n.w, h: n.h, d: n.d, len: n.len });
+  refreshList(); draw();
+};
+$('#btnDelete').onclick = () => { if (S.selectedId) removeShape(S.selectedId); };
+$('#btnPlace').onclick = () => setMode(S.mode === 'place' ? 'select' : 'place');
+['#shW', '#shH', '#shD', '#shL', '#shRot', '#shColor', '#shName'].forEach(id => $(id).addEventListener('input', draw));
+
+function refreshList() {
+  const ul = $('#shapeList'); ul.innerHTML = '';
+  const pg = cur();
+  for (const s of pg.shapes) {
+    const li = document.createElement('li'); li.className = s.id === S.selectedId ? 'sel' : '';
+    li.innerHTML = `<span class="sw" style="background:${s.color}"></span><span class="nm"><b>${esc(s.name)}</b> · ${descr(s)}</span><button class="small" title="Eliminar" data-act="del">✕</button>`;
+    li.onclick = e => {
+      if (e.target.dataset.act === 'del') { removeShape(s.id); return; }
+      S.selectedId = s.id; fillFormFrom(s); refreshList(); draw();
+    };
+    ul.appendChild(li);
+  }
+  const area = pg.shapes.reduce((a, s) => a + (s.type === 'rect' ? s.w * s.h : s.type === 'circle' ? Math.PI * s.d * s.d / 4 : 0), 0);
+  $('#listInfo').textContent = pg.shapes.length ? `${pg.shapes.length} figura(s) · superficie total: ${fmtArea(area)}` : '';
+  autosave();
+}
+function descr(s) {
+  if (s.type === 'rect') return `${fmtN(s.w)} × ${fmt(s.h)} · ${fmtArea(s.w * s.h)}${s.rot ? ' · ' + s.rot + '°' : ''}`;
+  if (s.type === 'circle') return `Ø ${fmt(s.d)} · ${fmtArea(Math.PI * s.d * s.d / 4)}`;
+  return `L ${fmt(s.len)} · ${s.rot}°`;
+}
+
+/* ---------- 3 · Escala ---------- */
+$('#btnScale').onclick = () => setMode(S.mode === 'scale' ? 'select' : 'scale');
+$('#scaleApply').onclick = () => {
+  const v = parseFloat($('#scaleReal').value);
+  if (!(v > 0) || !S.scaleDraft) { hud('Introduce una distancia mayor que 0.'); return; }
+  const d = Math.hypot(S.scaleDraft.p2.x - S.scaleDraft.p1.x, S.scaleDraft.p2.y - S.scaleDraft.p1.y);
+  cur().scale = { pxPerM: d / toM(v), p1: S.scaleDraft.p1, p2: S.scaleDraft.p2, realM: toM(v) };
+  S.scaleDraft = null; $('#scaleInput').hidden = true;
+  refreshScaleUI(); refreshList(); setMode('place');
+  hud('Escala definida. Ahora elige una figura, escribe sus medidas y haz clic en el plano para colocarla.');
+};
+$('#scaleReal').addEventListener('keydown', e => { if (e.key === 'Enter') $('#scaleApply').click(); });
+$('#scaleNominalApply').onclick = () => {
+  const N = parseFloat($('#scaleNominal').value);
+  if (!(N > 0)) { hud('Introduce el denominador de la escala (p. ej. 100 para 1:100).'); return; }
+  cur().scale = { pxPerM: 1 / (PT_M / RS * N), nominal: N };
+  S.scaleDraft = null; $('#scaleInput').hidden = true;
+  refreshScaleUI(); refreshList(); setMode('place');
+  hud('Escala 1:' + N + ' aplicada (supone que el PDF está a tamaño de papel real). Elige una figura y colócala.');
+};
+$('#scaleNominal').addEventListener('keydown', e => { if (e.key === 'Enter') $('#scaleNominalApply').click(); });
+
+function refreshScaleUI() {
+  const sc = cur().scale, info = $('#scaleInfo');
+  if (!sc) { info.textContent = 'Sin escala definida. Marca dos puntos de una medida conocida (una cota, una pared…) o indica la escala nominal.'; $('#s4').dataset.disabled = 'true'; return; }
+  const N = (1 / sc.pxPerM) / (PT_M / RS);
+  let t = `1 ${unit()} = ${num(sc.pxPerM * UNIT[unit()], 1)} px · equivale a una escala ≈ 1:${num(N, N < 10 ? 2 : 0)}`;
+  if (sc.realM) t += ` · referencia: ${fmt(sc.realM)}`;
+  if (sc.nominal) t += ` · nominal 1:${sc.nominal}`;
+  if (sc.inherited) t += ' · (heredada de otra página; verifícala)';
+  info.textContent = t;
+  $('#s4').dataset.disabled = 'false';
+}
+
+/* ---------- Modo / herramientas ---------- */
+function setMode(m) {
+  S.mode = m; S.pending = null;
+  if (m !== 'scale') { S.scaleDraft = null; $('#scaleInput').hidden = true; }
+  $('#tSelect').classList.toggle('active', m === 'select');
+  $('#tMeasure').classList.toggle('active', m === 'measure');
+  $('#btnScale').classList.toggle('active', m === 'scale');
+  $('#btnPlace').classList.toggle('active', m === 'place');
+  $('#btnPlace').textContent = m === 'place' ? '✋ Terminar de colocar' : '➕ Colocar en el plano';
+  canvas.style.cursor = m === 'select' ? 'default' : 'crosshair';
+  if (m === 'select') hud('Haz clic en una figura para seleccionarla y arrástrala para moverla. Arrastra el fondo para desplazar el plano; rueda para hacer zoom.');
+  if (m === 'scale') hud('Haz clic en el primer punto de una medida conocida del plano (p. ej. los extremos de una cota o de una pared).');
+  if (m === 'measure') hud('Haz clic en dos puntos para medir la distancia entre ellos.');
+  if (m === 'place') {
+    const t = $('#shType').value;
+    hud(t === 'line' ? 'Haz clic en el punto inicial de la línea; después mueve el ratón para orientarla y haz clic de nuevo.' : 'Haz clic en el plano donde quieras colocar el centro del ' + TYPE_NAME[t].toLowerCase() + '.');
+  }
+  draw();
+}
+$('#tSelect').onclick = () => setMode('select');
+$('#tMeasure').onclick = () => setMode('measure');
+$('#tFit').onclick = fitView;
+
+window.addEventListener('keydown', e => {
+  if (e.key === 'Shift') S.shift = true;
+  if (e.target.matches('input,select,textarea')) { if (e.key === 'Escape') e.target.blur(); return; }
+  if (e.key === 'Escape') { if (S.pending) { S.pending = null; setMode(S.mode); } else setMode('select'); }
+  else if (e.key === 'Delete' || e.key === 'Backspace') { if (S.selectedId) removeShape(S.selectedId); }
+  else if (e.key === '0') fitView();
+  else if (e.key === 'm' || e.key === 'M') setMode('measure');
+  else if (e.key === 'v' || e.key === 'V') setMode('select');
+  draw();
+});
+window.addEventListener('keyup', e => { if (e.key === 'Shift') { S.shift = false; draw(); } });
+
+function updateCoords() {
+  const m = S.mouse, ppm = pxPerM(), el = $('#coords');
+  if (!m || !S.pageCanvas) { el.textContent = ''; return; }
+  el.textContent = ppm ? `x ${fmtN(m.x / ppm)} · y ${fmt((S.pageCanvas.height - m.y) / ppm)} · zoom ${Math.round(S.view.k * 100)}%` : `${Math.round(m.x)}, ${Math.round(m.y)} px · zoom ${Math.round(S.view.k * 100)}%`;
+}
+
+/* ---------- Unidades ---------- */
+function updateUnits() { $$('.u').forEach(el => el.textContent = unit()); }
+$('#unit').onchange = () => {
+  const f = UNIT[prevUnit] / UNIT[unit()];
+  ['#shW', '#shH', '#shD', '#shL', '#scaleReal'].forEach(id => { const el = $(id); if (el.value !== '') el.value = +(parseFloat(el.value) * f).toPrecision(8); });
+  prevUnit = unit(); updateUnits(); refreshScaleUI(); refreshList(); draw();
+};
+
+/* ---------- 5 · Guardar / exportar ---------- */
+function download(url, name) { const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
+const baseName = () => (S.fileName || 'plano').replace(/\.pdf$/i, '');
+
+$('#btnPng').onclick = () => {
+  if (!S.pageCanvas) return;
+  const c = document.createElement('canvas'); c.width = S.pageCanvas.width; c.height = S.pageCanvas.height;
+  const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(S.pageCanvas, 0, 0);
+  drawOverlay(x, 0.75, false);
+  download(c.toDataURL('image/png'), `${baseName()}_pag${S.pageNum}.png`);
+};
+function project() { return { app: 'planos-cuadrante', version: 1, fileName: S.fileName, pageNum: S.pageNum, renderScale: RS, unit: unit(), nextId: S.nextId, pages: S.pages }; }
+function autosave() { try { if (S.fileName) localStorage.setItem('planos:' + S.fileName, JSON.stringify(project())); } catch (e) { } }
+$('#btnSave').onclick = () => {
+  const blob = new Blob([JSON.stringify(project(), null, 2)], { type: 'application/json' });
+  download(URL.createObjectURL(blob), `${baseName()}_proyecto.json`);
+};
+$('#loadProj').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try { applyProject(JSON.parse(await f.text())); hud('Proyecto cargado.'); }
+  catch (err) { hud('No se pudo leer el proyecto: ' + err.message); }
+  e.target.value = '';
+};
+function applyProject(p) {
+  if (!p || p.app !== 'planos-cuadrante') throw new Error('formato no reconocido');
+  S.pages = p.pages || {}; S.nextId = p.nextId || 1;
+  for (const pg of Object.values(S.pages)) for (const s of pg.shapes) S.nextId = Math.max(S.nextId, s.id + 1);
+  if (p.unit && UNIT[p.unit]) { $('#unit').value = p.unit; prevUnit = p.unit; updateUnits(); }
+  if (S.pdf && p.pageNum >= 1 && p.pageNum <= S.pdf.numPages) loadPage(p.pageNum);
+  else if (S.pageCanvas) { refreshScaleUI(); refreshList(); draw(); }
+  else if (!S.pdf) hud('Proyecto leído. Carga ahora el PDF «' + (p.fileName || '') + '» para ver las figuras.');
+}
+
+/* ---------- Carga de archivos ---------- */
+$('#file').onchange = e => loadFile(e.target.files[0]);
+$('#loadPage').onclick = () => loadPage($('#pageSel').value);
+const main = $('#main');
+main.addEventListener('dragover', e => { e.preventDefault(); main.classList.add('over'); });
+main.addEventListener('dragleave', () => main.classList.remove('over'));
+main.addEventListener('drop', e => {
+  e.preventDefault(); main.classList.remove('over');
+  const f = [...e.dataTransfer.files].find(f => /\.pdf$/i.test(f.name) || f.type === 'application/pdf');
+  if (f) loadFile(f); else hud('Suelta un archivo PDF.');
+});
+
+updateUnits(); showTypeFields(); resize();
+</script>
+</body>
+</html>
