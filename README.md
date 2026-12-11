@@ -9,7 +9,7 @@ Pequeña aplicación web (un solo archivo, sin instalación) para:
 
 ## Cómo abrir
 
-Versión publicada: <https://alexgue.github.io/miniapps-floor-plan-tools/>
+Versión publicada: <https://pages.alexgd.dev/miniapps-floor-plan-tools/>
 
 En local, haz doble clic en `index.html` (se abre en el navegador). Necesita conexión a internet para descargar la librería pdf.js desde CDN.
 
